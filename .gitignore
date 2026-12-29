@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets and local calibration (never commit)
+calib.json
+calib_100.json
+*.key
+*.token
+pool_index.json
+videos_log.json
+*timefix_report*.json
+*ocr*.log
+*.log
+
+# Runtime indexes, caches and OCR scratch
+pool_sns/
+pool_chrome/
+pool_meta.json
+capture_*/
+capture_all/
+feed_index*/
+vid_work/
+vid_map*.json
+vid_frame_scores.json
+loc_tmp/
+grid_work/
+match_work/
+upgrade_candidates.json
+locations_extracted*.json
+timefix_overrides.json
+overrides.json
+specs.json
+
+# Exported archives and media (never commit personal data)
+posts.json
+posts_pre_*.json
+*.zip
+*_的朋友圈/
+images/
+details/
+原图文件/
+视频文件/
+*_的朋友圈.html
+*_的朋友圈.md
+位置信息清单.csv
+原图文件清单.*
+视频文件清单.*
+
+# OS metadata
+.DS_Store
+Thumbs.db

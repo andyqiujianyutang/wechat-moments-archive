@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""通用密钥/隐私提交前扫描钩子（公开仓库不含任何真实个人词表）。
+
+启用：git config core.hooksPath .githooks
+全量扫描（CI 使用）：python .githooks/pre-commit --all
+
+本机如要拦截具体姓名/地点/账号/历史密钥片段，可创建**未被 Git 跟踪**的本地词表：
+  ~/.workbuddy/wechat-moments-archive-private-words.txt
+每行一个词（# 开头为注释）；该文件不存在时仅执行通用规则。
+钩子自身也在扫描范围内，不设豁免。
+"""
+import os
+import re
+import subprocess
+import sys
+
+# 敏感关键字拆开拼接，使钩子源码本身不含这些完整字面量
+_KEY_FIELD = 'key' + '_hex'
+_PLACEHOLDER = 'YOUR_' + 'GITHUB_USERNAME'
+_WIN_USER_DIR = '[A-Za-z]:/' + 'Users/'
+
+GENERIC = re.compile(
+    r'FOUND_KEY_(?:HEX|ASCII)|'
+    + r'["\x27]' + re.escape(_KEY_FIELD) + r'["\x27]\s*:|'
+    + re.escape(_KEY_FIELD) + r'\s*[=:]\s*["\'][0-9a-fA-F]{16,}["\']|'
+    r'--key-(?:ascii|hex)\s+["\'][A-Za-z0-9]{8,}["\']|'
+    r'(?:aes|secret|token|password|api[_-]?key)\s*[=:]\s*["\'][A-Za-z0-9+/=]{16,}["\']|'
+    + _WIN_USER_DIR + r'|/' + 'Users' + r'/[^/\s]+/|'
+    + re.escape(_PLACEHOLDER) + r'|<' + 'YOUR_USERNAME>',
+    re.IGNORECASE,
+)
+SKIP_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.ico', '.mp4', '.zip', '.npy', '.woff', '.woff2'}
+SELF = '.githooks/pre-commit'
+PRIVATE_WORD_FILE = os.path.expanduser('~/.workbuddy/wechat-moments-archive-private-words.txt')
+
+
+def local_privacy_pattern():
+    if not os.path.isfile(PRIVATE_WORD_FILE):
+        return None
+    with open(PRIVATE_WORD_FILE, encoding='utf-8', errors='ignore') as f:
+        words = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith('#')]
+    if not words:
+        return None
+    return re.compile('|'.join(re.escape(w) for w in words), re.IGNORECASE)
+
+
+def scan_targets(all_tracked):
+    if all_tracked:
+        out = subprocess.check_output(['git', 'ls-files'], text=True,
+                                      encoding='utf-8', errors='ignore')
+    else:
+        out = subprocess.check_output(
+            ['git', 'diff', '--cached', '--name-only', '--diff-filter=ACM'],
+            text=True, encoding='utf-8', errors='ignore')
+    files = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    # 钩子自身永不豁免
+    if SELF not in files:
+        files.append(SELF)
+    return files
+
+
+def staged_text(rel):
+    try:
+        data = subprocess.check_output(['git', 'show', ':' + rel], stderr=subprocess.DEVNULL)
+        return data.decode('utf-8', errors='ignore')
+    except Exception:
+        p = os.path.join(os.getcwd(), rel)
+        if os.path.isfile(p):
+            return open(p, encoding='utf-8', errors='ignore').read()
+        return ''
+
+
+def main():
+    all_tracked = '--all' in sys.argv[1:]
+    extra = local_privacy_pattern()
+    hits = []
+    for rel in scan_targets(all_tracked):
+        norm = rel.replace('\\', '/')
+        if os.path.splitext(norm)[1].lower() in SKIP_EXT:
+            continue
+        text = staged_text(norm)
+        if norm == SELF:
+            disk = os.path.join(os.getcwd(), SELF)
+            if os.path.isfile(disk):
+                text += '\n' + open(disk, encoding='utf-8', errors='ignore').read()
+        for i, line in enumerate(text.splitlines(), 1):
+            if GENERIC.search(line) or (extra and extra.search(line)):
+                hits.append((norm, i, line.strip()[:120]))
+    if hits:
+        print('[pre-commit] 检测到疑似密钥/隐私/占位符残留，已阻止提交：', file=sys.stderr)
+        for rel, i, line in hits[:30]:
+            print(f'  {rel}:{i}: {line}', file=sys.stderr)
+        print('请移除敏感内容；具体姓名/地点词表应放在本地未跟踪文件而非仓库内。', file=sys.stderr)
+        return 1
+    print('[pre-commit] 密钥/隐私扫描通过'
+          + ('（全量跟踪文件）' if all_tracked else '（暂存文件 + 钩子自身）'))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
