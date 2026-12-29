@@ -7,6 +7,8 @@ on:
 jobs:
   verify:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,6 +22,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:PYTHONIOENCODING = 'utf-8'
           Get-ChildItem wechat-moments-archive/scripts/*.py | Where-Object { $_.Name -ne 'atomic_io.py' } | ForEach-Object {
             python $_.FullName --help | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "CLI smoke failed: $($_.Name)" }
